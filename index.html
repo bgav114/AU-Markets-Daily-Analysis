@@ -1,0 +1,1440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AU Financial Markets Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg-primary:    #080d1a;
+      --bg-card:       #0e1628;
+      --bg-card-hover: #13203a;
+      --border:        #1e2e4a;
+      --text-primary:  #e8edf5;
+      --text-secondary:#7a91b8;
+      --text-muted:    #4a5e80;
+      --green:         #00c97a;
+      --green-dim:     rgba(0,201,122,0.12);
+      --red:           #ff4d6d;
+      --red-dim:       rgba(255,77,109,0.12);
+      --amber:         #f5a623;
+      --amber-dim:     rgba(245,166,35,0.12);
+      --blue:          #4d9eff;
+      --blue-dim:      rgba(77,158,255,0.12);
+      --accent:        #2d6aff;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg-primary);
+      color: var(--text-primary);
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      min-height: 100vh;
+    }
+
+    /* ─── Header ─────────────────────────────────────── */
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 20px 32px;
+      border-bottom: 1px solid var(--border);
+      background: linear-gradient(90deg, #080d1a 0%, #0b1424 100%);
+      position: sticky; top: 0; z-index: 100;
+      backdrop-filter: blur(8px);
+    }
+    .logo { display: flex; align-items: center; gap: 12px; }
+    .logo-icon {
+      width: 36px; height: 36px;
+      background: linear-gradient(135deg, #2d6aff, #00c97a);
+      border-radius: 8px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 18px; font-weight: 700; color: #fff;
+    }
+    .logo h1 { font-size: 18px; font-weight: 700; letter-spacing: -0.3px; }
+    .logo span { color: var(--text-secondary); font-weight: 400; }
+    .header-right { display: flex; align-items: center; gap: 14px; }
+    .market-status { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-secondary); }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 6px var(--green); animation: pulse 2s ease-in-out infinite; }
+    .status-dot.closed { background: var(--text-muted); box-shadow: none; animation: none; }
+
+    @keyframes pulse { 0%,100% { opacity:1 } 50% { opacity:0.4 } }
+
+    .data-pill {
+      font-size: 10px; font-weight: 700; letter-spacing: 0.8px;
+      text-transform: uppercase; padding: 3px 10px; border-radius: 20px; border: 1px solid;
+      transition: all 0.3s;
+    }
+    .data-pill.live  { background: var(--green-dim); color: var(--green);  border-color: rgba(0,201,122,0.3); }
+    .data-pill.demo  { background: var(--amber-dim); color: var(--amber);  border-color: rgba(245,166,35,0.3); }
+    .data-pill.error { background: var(--red-dim);   color: var(--red);    border-color: rgba(255,77,109,0.3); }
+
+    .refresh-btn {
+      background: var(--bg-card); border: 1px solid var(--border);
+      color: var(--text-secondary); border-radius: 6px;
+      padding: 5px 10px; font-size: 14px; cursor: pointer; transition: all 0.2s; line-height: 1;
+    }
+    .refresh-btn:hover { background: var(--bg-card-hover); color: var(--text-primary); }
+    .refresh-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .refresh-btn.spinning { animation: spin 0.8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .last-updated {
+      font-size: 12px; color: var(--text-muted); background: var(--bg-card);
+      border: 1px solid var(--border); border-radius: 6px; padding: 5px 12px; white-space: nowrap;
+    }
+
+    /* ─── Toast ─────────────────────────────────────── */
+    .toast {
+      position: fixed; bottom: 24px; right: 24px;
+      background: #1a2840; border: 1px solid var(--red); border-radius: 10px;
+      padding: 12px 16px; font-size: 12px; color: var(--red);
+      z-index: 999; max-width: 320px; line-height: 1.5;
+      transform: translateY(80px); opacity: 0; transition: all 0.3s ease; pointer-events: none;
+    }
+    .toast.show { transform: translateY(0); opacity: 1; }
+
+    /* ─── Layout ──────────────────────────────────────── */
+    main {
+      padding: 28px 32px; max-width: 1600px; margin: 0 auto;
+      display: flex; flex-direction: column; gap: 28px;
+    }
+    .section-label {
+      font-size: 11px; text-transform: uppercase; letter-spacing: 1.4px;
+      color: var(--text-muted); font-weight: 600; margin-bottom: 12px;
+    }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+    .section-wrap { display: flex; flex-direction: column; gap: 12px; }
+
+    /* ─── Cards ───────────────────────────────────────── */
+    .card {
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: 14px; padding: 20px;
+      transition: background 0.2s, border-color 0.2s; cursor: default;
+      position: relative; overflow: hidden;
+    }
+    .card:hover { background: var(--bg-card-hover); border-color: #2a3f66; }
+    .card::before { content:''; position:absolute; top:0; left:0; right:0; height:2px; border-radius:14px 14px 0 0; }
+    .card.green::before  { background: linear-gradient(90deg, transparent, var(--green), transparent); }
+    .card.red::before    { background: linear-gradient(90deg, transparent, var(--red),   transparent); }
+    .card.amber::before  { background: linear-gradient(90deg, transparent, var(--amber), transparent); }
+    .card.blue::before   { background: linear-gradient(90deg, transparent, var(--blue),  transparent); }
+
+    .card-label {
+      font-size: 11px; text-transform: uppercase; letter-spacing: 1px;
+      color: var(--text-muted); font-weight: 600; margin-bottom: 10px;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .tooltip-icon {
+      width: 16px; height: 16px; border-radius: 50%; background: var(--border);
+      color: var(--text-muted); font-size: 10px;
+      display: flex; align-items: center; justify-content: center;
+      cursor: help; position: relative; font-style: normal; font-weight: 700; flex-shrink: 0;
+    }
+    .tooltip-icon:hover .tooltip-text { display: block; }
+    .tooltip-text {
+      display: none; position: absolute; top: calc(100% + 6px); right: 0; width: 220px;
+      background: #1a2840; border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px 12px; font-size: 11px; color: var(--text-secondary); line-height: 1.6;
+      text-transform: none; letter-spacing: 0; font-weight: 400; z-index: 200;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+    }
+    .card-value { font-size: 28px; font-weight: 700; letter-spacing: -0.5px; line-height: 1; margin-bottom: 6px; }
+    .card-change { font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 4px; }
+    .card-change.up   { color: var(--green); }
+    .card-change.down { color: var(--red);   }
+    .card-change.flat { color: var(--text-muted); }
+    .card-sub { font-size: 11px; color: var(--text-muted); margin-top: 4px; }
+    .sparkline-wrap { margin-top: 14px; height: 48px; }
+
+    /* ─── Hero Cards ──────────────────────────────────── */
+    .hero-card {
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: 14px; padding: 22px;
+      display: flex; flex-direction: column; gap: 4px;
+      position: relative; overflow: hidden; transition: background 0.2s;
+    }
+    .hero-card:hover { background: var(--bg-card-hover); }
+    .hero-badge {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 10px; font-weight: 700; letter-spacing: 0.8px;
+      text-transform: uppercase; padding: 3px 8px; border-radius: 4px;
+      width: fit-content; margin-bottom: 6px;
+    }
+    .hero-badge.green { background: var(--green-dim); color: var(--green); }
+    .hero-badge.red   { background: var(--red-dim);   color: var(--red);   }
+    .hero-badge.amber { background: var(--amber-dim); color: var(--amber); }
+    .hero-title { font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 1px; font-weight: 600; display: flex; align-items: center; justify-content: space-between; }
+    .hero-value { font-size: 36px; font-weight: 800; letter-spacing: -1px; line-height: 1.1; }
+    .hero-change-row { display: flex; align-items: center; gap: 10px; margin-top: 2px; }
+    .hero-change { font-size: 14px; font-weight: 700; }
+    .hero-change.up   { color: var(--green); }
+    .hero-change.down { color: var(--red);   }
+    .hero-subtext { font-size: 11px; color: var(--text-muted); }
+    .hero-chart { margin-top: 16px; height: 64px; }
+
+    /* ─── Sector Heatmap ──────────────────────────────── */
+    .sector-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+    .sector-card { border-radius: 10px; padding: 16px 14px; display: flex; flex-direction: column; gap: 4px; cursor: help; transition: filter 0.2s; }
+    .sector-card:hover { filter: brightness(1.15); }
+    .sector-name { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; opacity: 0.85; }
+    .sector-change { font-size: 18px; font-weight: 800; line-height: 1; }
+    .sector-desc { font-size: 10px; opacity: 0.65; margin-top: 2px; }
+
+    /* ─── Chart Card ──────────────────────────────────── */
+    .chart-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 14px; padding: 22px; }
+    .chart-card h3 { font-size: 13px; font-weight: 700; margin-bottom: 4px; }
+    .chart-card .chart-sub { font-size: 11px; color: var(--text-muted); margin-bottom: 16px; }
+    .chart-wrap { height: 180px; }
+
+    /* ─── Commodity Row ───────────────────────────────── */
+    .commodity-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+
+    /* ─── Gauge ───────────────────────────────────────── */
+    .sentiment-gauge { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 10px 0; }
+    .gauge-ring { position: relative; width: 120px; height: 120px; }
+    .gauge-ring svg { transform: rotate(-90deg); }
+    .gauge-label { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center; }
+    .gauge-label .gl-val { font-size: 22px; font-weight: 800; line-height: 1; }
+    .gauge-label .gl-text { font-size: 9px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--text-muted); }
+    .sentiment-caption { font-size: 11px; color: var(--text-secondary); text-align: center; }
+
+    /* ─── Eco strip ───────────────────────────────────── */
+    .eco-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+
+    /* ═══ REPORT CARD ════════════════════════════════════ */
+    .report-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      overflow: hidden;
+    }
+    .report-header {
+      background: linear-gradient(135deg, #0d1a2e 0%, #0e1f38 100%);
+      border-bottom: 1px solid var(--border);
+      padding: 28px 32px 24px;
+    }
+    .report-title {
+      font-size: 20px; font-weight: 800; letter-spacing: -0.4px;
+      color: var(--text-primary); margin-bottom: 6px;
+    }
+    .report-dateline {
+      font-size: 12px; color: var(--text-muted);
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    }
+    .report-dateline .sep { color: var(--border); }
+
+    .report-signal-board {
+      display: flex; gap: 20px; padding: 16px 32px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(255,255,255,0.015); flex-wrap: wrap;
+    }
+    .signal-item { display: flex; flex-direction: column; gap: 5px; }
+    .signal-label { font-size: 9px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--text-muted); font-weight: 700; }
+    .sig-badge {
+      font-size: 11px; font-weight: 700; padding: 4px 12px;
+      border-radius: 4px; letter-spacing: 0.3px; border: 1px solid;
+    }
+    .sig-bull    { background: rgba(0,201,122,0.14);   color: #00c97a; border-color: rgba(0,201,122,0.3);  }
+    .sig-bear    { background: rgba(255,77,109,0.14);  color: #ff4d6d; border-color: rgba(255,77,109,0.3); }
+    .sig-neutral { background: rgba(77,158,255,0.12);  color: #4d9eff; border-color: rgba(77,158,255,0.3); }
+    .sig-caution { background: rgba(245,166,35,0.14);  color: #f5a623; border-color: rgba(245,166,35,0.3); }
+
+    .report-body { padding: 32px; }
+
+    .report-2col { display: grid; grid-template-columns: 1fr 1fr; gap: 36px; }
+
+    .report-section { margin-bottom: 28px; }
+    .report-section-title {
+      font-size: 10px; text-transform: uppercase; letter-spacing: 1.6px;
+      color: var(--text-muted); font-weight: 700;
+      padding-bottom: 10px; margin-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .report-section p {
+      font-size: 13px; color: var(--text-secondary); line-height: 1.8; margin-bottom: 10px;
+    }
+    .report-section p:last-child { margin-bottom: 0; }
+    .report-section p strong { color: var(--text-primary); font-weight: 600; }
+    .report-section p em { color: var(--text-muted); font-size: 12px; }
+
+    .theory-callout {
+      border-left: 2px solid rgba(77,158,255,0.35);
+      padding: 8px 12px; margin-top: 10px;
+      background: rgba(77,158,255,0.04);
+      border-radius: 0 6px 6px 0;
+    }
+    .theory-callout p { font-size: 11.5px; color: var(--text-muted); line-height: 1.7; margin: 0; font-style: italic; }
+
+    .report-divider { height: 1px; background: var(--border); margin: 28px 0; }
+
+    /* ─── Outlook ─────────────────────────────────────── */
+    .outlook-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+    .outlook-col h4 {
+      font-size: 11px; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 1px; color: var(--text-primary); margin-bottom: 14px;
+      padding-bottom: 8px; border-bottom: 1px solid var(--border);
+    }
+    .outlook-list { list-style: none; }
+    .outlook-list li {
+      font-size: 12.5px; color: var(--text-secondary); line-height: 1.65;
+      padding: 10px 0; border-bottom: 1px solid rgba(30,46,74,0.6);
+      display: flex; gap: 10px; align-items: flex-start;
+    }
+    .outlook-list li::before { content: '→'; color: var(--text-muted); flex-shrink: 0; margin-top: 1px; }
+
+    /* ─── Risks ───────────────────────────────────────── */
+    .risk-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 4px; }
+    .risk-box { background: rgba(255,255,255,0.02); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+    .risk-box h4 { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 12px; }
+    .risk-box.upside h4   { color: var(--green); }
+    .risk-box.downside h4 { color: var(--red); }
+    .risk-box ul { list-style: none; }
+    .risk-box ul li {
+      font-size: 12px; color: var(--text-secondary); line-height: 1.6;
+      padding: 7px 0; border-bottom: 1px solid rgba(30,46,74,0.5);
+      display: flex; gap: 8px; align-items: flex-start;
+    }
+    .risk-box ul li::before { content: '·'; color: var(--text-muted); flex-shrink: 0; font-size: 16px; line-height: 1.3; }
+    .risk-box ul li:last-child { border-bottom: none; }
+
+    .analyst-note {
+      margin-top: 20px; padding: 14px 16px;
+      background: rgba(255,255,255,0.02);
+      border: 1px solid var(--border); border-radius: 8px;
+    }
+    .analyst-note p { font-size: 11px; color: var(--text-muted); line-height: 1.75; margin: 0; }
+    .analyst-note strong { color: var(--text-secondary); }
+
+    /* ─── Plain English Box ───────────────────────────── */
+    .plain-box {
+      margin-top: 16px; padding: 14px 16px;
+      background: rgba(77,158,255,0.04);
+      border: 1px solid rgba(77,158,255,0.15);
+      border-left: 3px solid rgba(77,158,255,0.45);
+      border-radius: 0 8px 8px 0;
+    }
+    .plain-label {
+      font-size: 9px; font-weight: 800; text-transform: uppercase;
+      letter-spacing: 1.4px; color: var(--blue); margin-bottom: 7px;
+    }
+    .plain-box p {
+      font-size: 13px !important; color: var(--text-secondary) !important;
+      line-height: 1.75 !important; margin: 0 !important;
+    }
+
+    /* ─── Investment Recommendations ─────────────────── */
+    .rec-section-header {
+      background: linear-gradient(135deg,rgba(0,201,122,0.08),rgba(77,158,255,0.08));
+      border: 1px solid rgba(0,201,122,0.2); border-radius: 10px;
+      padding: 14px 18px; margin-bottom: 20px;
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+    }
+    .rec-section-header h3 {
+      font-size: 13px; font-weight: 800; letter-spacing: -0.2px; color: var(--text-primary);
+    }
+    .rec-section-header p { font-size: 11px; color: var(--text-muted); margin: 0; }
+    .rec-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+    .rec-col-title {
+      font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.2px;
+      margin-bottom: 14px; padding-bottom: 10px; border-bottom: 2px solid;
+    }
+    .rec-col-title.short { color: var(--amber); border-color: rgba(245,166,35,0.35); }
+    .rec-col-title.long  { color: var(--green); border-color: rgba(0,201,122,0.35); }
+    .rec-item {
+      display: flex; align-items: flex-start; gap: 12px;
+      padding: 12px 0; border-bottom: 1px solid rgba(30,46,74,0.6);
+    }
+    .rec-item:last-child { border-bottom: none; }
+    .rec-tag {
+      font-size: 9px; font-weight: 800; padding: 4px 9px; border-radius: 4px;
+      white-space: nowrap; flex-shrink: 0; letter-spacing: 0.7px; border: 1px solid; margin-top: 2px;
+    }
+    .rec-tag.buy     { background:rgba(0,201,122,0.16); color:#00c97a; border-color:rgba(0,201,122,0.3); }
+    .rec-tag.hold    { background:rgba(77,158,255,0.12); color:#4d9eff; border-color:rgba(77,158,255,0.3); }
+    .rec-tag.reduce  { background:rgba(255,77,109,0.14); color:#ff4d6d; border-color:rgba(255,77,109,0.3); }
+    .rec-tag.accum   { background:rgba(0,201,122,0.09);  color:#00c97a; border-color:rgba(0,201,122,0.2); letter-spacing:0.3px; }
+    .rec-tag.hedge   { background:rgba(245,166,35,0.14); color:#f5a623; border-color:rgba(245,166,35,0.3); }
+    .rec-tag.neutral { background:rgba(122,145,184,0.11);color:#7a91b8; border-color:rgba(122,145,184,0.25); }
+    .rec-detail { flex: 1; min-width: 0; }
+    .rec-asset { font-size: 13px; font-weight: 700; color: var(--text-primary); margin-bottom: 3px; }
+    .rec-reason { font-size: 12px; color: var(--text-muted); line-height: 1.6; }
+    .rec-plain {
+      font-size: 12px; color: var(--text-secondary); line-height: 1.65;
+      margin-top: 6px; padding-top: 6px; border-top: 1px dashed rgba(30,46,74,0.8);
+    }
+    .rec-plain strong { color: var(--blue); font-weight: 600; }
+
+    /* ─── Loading ─────────────────────────────────────── */
+    .report-loading {
+      display: flex; align-items: center; justify-content: center;
+      gap: 14px; padding: 60px 32px; color: var(--text-muted); font-size: 13px;
+    }
+    .spinner {
+      width: 20px; height: 20px; border: 2px solid var(--border);
+      border-top-color: var(--blue); border-radius: 50%;
+      animation: spin 0.8s linear infinite; flex-shrink: 0;
+    }
+    .next-refresh { font-size: 11px; color: var(--text-muted); }
+
+    /* ─── Footer ──────────────────────────────────────── */
+    footer {
+      padding: 20px 32px; border-top: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 11px; color: var(--text-muted);
+    }
+    .disclaimer { max-width: 600px; line-height: 1.6; }
+    .footer-right { text-align: right; }
+
+    /* ─── Responsive ──────────────────────────────────── */
+    @media (max-width: 1100px) {
+      .grid-4      { grid-template-columns: repeat(2, 1fr); }
+      .sector-grid { grid-template-columns: repeat(3, 1fr); }
+      .eco-strip   { grid-template-columns: repeat(2, 1fr); }
+      .report-2col { grid-template-columns: 1fr; gap: 0; }
+      .outlook-grid, .risk-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 700px) {
+      main { padding: 16px; }
+      header { padding: 14px 16px; }
+      .grid-4, .grid-3, .sector-grid, .eco-strip, .commodity-row { grid-template-columns: 1fr; }
+      .report-body { padding: 20px; }
+      .report-header { padding: 20px; }
+      .report-signal-board { padding: 12px 20px; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="toast" id="toast"></div>
+
+<!-- ═══════════════ HEADER ═══════════════ -->
+<header>
+  <div class="logo">
+    <div class="logo-icon">AU</div>
+    <h1>AU Markets <span>Dashboard</span></h1>
+  </div>
+  <div class="header-right">
+    <div class="market-status">
+      <div class="status-dot" id="marketDot"></div>
+      <span id="marketStatusText">Checking…</span>
+    </div>
+    <div class="data-pill demo" id="dataPill">Demo</div>
+    <button class="refresh-btn" id="refreshBtn" title="Refresh data">↻</button>
+    <div class="last-updated"><span id="clock">—</span></div>
+  </div>
+</header>
+
+<!-- ═══════════════ MAIN ═══════════════ -->
+<main>
+
+  <!-- ══ MARKET REPORT ══ -->
+  <section class="section-wrap">
+    <div class="section-label">Intelligence Report</div>
+    <div class="report-card" id="reportCard">
+      <div class="report-loading">
+        <div class="spinner"></div>
+        <span>Analysing market conditions…</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Key Indices ── -->
+  <section class="section-wrap">
+    <div class="section-label">Key Indices</div>
+    <div class="grid-4">
+      <div class="hero-card">
+        <div class="hero-badge green" id="asx200-badge">▲ +0.54%</div>
+        <div class="hero-title">S&amp;P / ASX 200
+          <span class="tooltip-icon">i<span class="tooltip-text">Australia's benchmark stock index tracking the 200 largest companies on the ASX by market capitalisation.</span></span>
+        </div>
+        <div class="hero-value" id="asx200-val">7,842</div>
+        <div class="hero-change-row">
+          <div class="hero-change up" id="asx200-chg">+42.1 pts</div>
+          <div class="hero-subtext" id="asx200-sub">YTD +6.3%</div>
+        </div>
+        <div class="hero-chart"><canvas id="asx200Chart"></canvas></div>
+      </div>
+
+      <div class="hero-card">
+        <div class="hero-badge red" id="smallords-badge">▼ -0.31%</div>
+        <div class="hero-title">ASX Small Ords
+          <span class="tooltip-icon">i<span class="tooltip-text">Tracks smaller Australian companies outside the ASX 100. Often more volatile and sensitive to domestic economic conditions.</span></span>
+        </div>
+        <div class="hero-value" id="smallords-val">3,124</div>
+        <div class="hero-change-row">
+          <div class="hero-change down" id="smallords-chg">-9.7 pts</div>
+          <div class="hero-subtext" id="smallords-sub">YTD +2.1%</div>
+        </div>
+        <div class="hero-chart"><canvas id="smallOrdsChart"></canvas></div>
+      </div>
+
+      <div class="hero-card">
+        <div class="hero-badge green" id="allords-badge">▲ +0.48%</div>
+        <div class="hero-title">All Ordinaries
+          <span class="tooltip-icon">i<span class="tooltip-text">The broadest measure of the Australian sharemarket, covering ~500 companies.</span></span>
+        </div>
+        <div class="hero-value" id="allords-val">8,071</div>
+        <div class="hero-change-row">
+          <div class="hero-change up" id="allords-chg">+38.6 pts</div>
+          <div class="hero-subtext" id="allords-sub">YTD +5.9%</div>
+        </div>
+        <div class="hero-chart"><canvas id="allOrdsChart"></canvas></div>
+      </div>
+
+      <div class="hero-card">
+        <div class="hero-badge amber" id="audusd-badge">▼ -0.22%</div>
+        <div class="hero-title">AUD / USD
+          <span class="tooltip-icon">i<span class="tooltip-text">The Australian Dollar against the US Dollar. A stronger AUD reflects confidence in the Australian economy.</span></span>
+        </div>
+        <div class="hero-value" id="audusd-val">0.6312</div>
+        <div class="hero-change-row">
+          <div class="hero-change down" id="audusd-chg">-0.0014</div>
+          <div class="hero-subtext" id="audusd-sub">52w: 0.608 – 0.672</div>
+        </div>
+        <div class="hero-chart"><canvas id="audUsdChart"></canvas></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Sector Performance ── -->
+  <section class="section-wrap">
+    <div class="section-label">ASX Sector Performance (Today)</div>
+    <div class="sector-grid" id="sectorGrid"></div>
+  </section>
+
+  <!-- ── Rates & Bonds ── -->
+  <section class="section-wrap">
+    <div class="section-label">Rates, Bonds &amp; Sentiment</div>
+    <div class="grid-3">
+      <div class="card blue">
+        <div class="card-label">RBA Cash Rate
+          <div class="tooltip-icon">i<span class="tooltip-text">Set by the Reserve Bank of Australia. Higher rates cool inflation; lower rates stimulate borrowing and growth.</span></div>
+        </div>
+        <div class="card-value">4.35<span style="font-size:16px;color:var(--text-muted)">%</span></div>
+        <div class="card-change flat">— Unchanged</div>
+        <div class="card-sub">Next RBA decision: 18 Mar 2026</div>
+        <div class="sparkline-wrap"><canvas id="rbaChart"></canvas></div>
+      </div>
+
+      <div class="chart-card">
+        <h3>Australian Government Bond Yields</h3>
+        <div class="chart-sub">An inverted curve (short &gt; long) has historically preceded recessions. A steep curve signals growth expectations ahead.</div>
+        <div class="chart-wrap"><canvas id="yieldCurveChart"></canvas></div>
+      </div>
+
+      <div class="card">
+        <div class="card-label">ASX Volatility (A-VIX)
+          <div class="tooltip-icon">i<span class="tooltip-text">Below 15 = calm. 15–25 = normal. Above 25 = fear or uncertainty. The "fear gauge" of the ASX.</span></div>
+        </div>
+        <div class="sentiment-gauge">
+          <div class="gauge-ring">
+            <svg viewBox="0 0 120 120" width="120" height="120">
+              <circle cx="60" cy="60" r="48" fill="none" stroke="#1e2e4a" stroke-width="10"/>
+              <circle cx="60" cy="60" r="48" fill="none" stroke="#f5a623" stroke-width="10" stroke-dasharray="301.59" stroke-dashoffset="181" stroke-linecap="round"/>
+            </svg>
+            <div class="gauge-label">
+              <div class="gl-val" style="color:var(--amber)">18.4</div>
+              <div class="gl-text">A-VIX</div>
+            </div>
+          </div>
+          <div class="sentiment-caption">Moderate — watchful but orderly</div>
+        </div>
+        <div class="card-sub" style="margin-top:8px;text-align:center">30d avg: 16.2 &nbsp;|&nbsp; 52w high: 28.7</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Commodities ── -->
+  <section class="section-wrap">
+    <div class="section-label">Key Commodities</div>
+    <div class="commodity-row">
+      <div class="card green" id="gold-card">
+        <div class="card-label">Gold (XAU/AUD)
+          <div class="tooltip-icon">i<span class="tooltip-text">Safe-haven asset. Australia is the world's second-largest gold producer. Rising gold in AUD is directly positive for ASX gold miners' cash flows.</span></div>
+        </div>
+        <div class="card-value" id="gold-val">$4,218<span style="font-size:14px;color:var(--text-muted)">/oz</span></div>
+        <div class="card-change up" id="gold-chg">▲ +1.2% today</div>
+        <div class="card-sub" id="gold-sub">USD price: ~$2,661/oz</div>
+        <div class="sparkline-wrap"><canvas id="goldChart"></canvas></div>
+      </div>
+
+      <div class="card red">
+        <div class="card-label">Iron Ore (62% Fe)
+          <div class="tooltip-icon">i<span class="tooltip-text">Australia's largest commodity export. A proxy for Chinese steel demand. Falling prices pressure the Materials sector and the AUD.</span></div>
+        </div>
+        <div class="card-value">$158<span style="font-size:14px;color:var(--text-muted)">/t USD</span></div>
+        <div class="card-change down">▼ -2.1% today</div>
+        <div class="card-sub">China demand signal: cautious</div>
+        <div class="sparkline-wrap"><canvas id="ironOreChart"></canvas></div>
+      </div>
+
+      <div class="card amber" id="brent-card">
+        <div class="card-label">Brent Crude Oil
+          <div class="tooltip-icon">i<span class="tooltip-text">Global oil benchmark. Australia is a net importer — oil price spikes raise inflation and widen the current account deficit.</span></div>
+        </div>
+        <div class="card-value" id="brent-val">$83.40<span style="font-size:14px;color:var(--text-muted)">/bbl USD</span></div>
+        <div class="card-change up" id="brent-chg">▲ +0.6% today</div>
+        <div class="card-sub" id="brent-sub">OPEC+ production discipline intact</div>
+        <div class="sparkline-wrap"><canvas id="oilChart"></canvas></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Macro ── -->
+  <section class="section-wrap">
+    <div class="section-label">Macroeconomic Indicators <span style="font-size:10px;color:var(--text-muted);font-weight:400;text-transform:none;letter-spacing:0">(quarterly / monthly releases)</span></div>
+    <div class="eco-strip">
+      <div class="card">
+        <div class="card-label">CPI Inflation (Annual)<div class="tooltip-icon">i<span class="tooltip-text">RBA targets 2–3%. Above target → RBA may raise rates; below → may cut.</span></div></div>
+        <div class="card-value">3.4<span style="font-size:16px;color:var(--text-muted)">%</span></div>
+        <div class="card-change down" style="color:var(--amber)">▼ Easing — was 3.8% prior qtr</div>
+        <div class="card-sub">RBA target band: 2–3%</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Unemployment Rate<div class="tooltip-icon">i<span class="tooltip-text">Low rate = strong labour market. Very low rates can fuel wage growth and inflation.</span></div></div>
+        <div class="card-value">4.1<span style="font-size:16px;color:var(--text-muted)">%</span></div>
+        <div class="card-change flat">— Stable vs prior month</div>
+        <div class="card-sub">Participation: 66.8%</div>
+      </div>
+      <div class="card">
+        <div class="card-label">GDP Growth (Annual)<div class="tooltip-icon">i<span class="tooltip-text">Two consecutive quarters of negative growth = recession. Strong growth supports corporate earnings.</span></div></div>
+        <div class="card-value">1.5<span style="font-size:16px;color:var(--text-muted)">%</span></div>
+        <div class="card-change down" style="color:var(--amber)">▼ Slowing from 2.1%</div>
+        <div class="card-sub">Q3 2025 — ABS release</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Trade Balance<div class="tooltip-icon">i<span class="tooltip-text">Surplus = more exports than imports. Driven by iron ore, LNG, coal. Supportive of AUD long-run.</span></div></div>
+        <div class="card-value">$5.2<span style="font-size:16px;color:var(--text-muted)">B</span></div>
+        <div class="card-change up">▲ Surplus — Dec 2025</div>
+        <div class="card-sub">Iron ore &amp; LNG driving exports</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── FX Cross Rates ── -->
+  <section class="section-wrap">
+    <div class="section-label">AUD Cross Rates</div>
+    <div class="grid-4" id="fxGrid"></div>
+  </section>
+
+</main>
+
+<!-- ═══════════════ FOOTER ═══════════════ -->
+<footer>
+  <div class="disclaimer">
+    <strong>Disclaimer:</strong> This report does not constitute financial advice. Live market data sourced from Yahoo Finance. Macroeconomic indicators (CPI, unemployment, GDP, trade balance, bond yields, A-VIX, RBA rate) are indicative and updated at each official release. Analysis applies established economic and financial theory; conclusions are subject to model limitations and data uncertainty.
+  </div>
+  <div class="footer-right">
+    AU Markets Dashboard &copy; 2026<br/>
+    <span id="footerDataSource">Data source: Yahoo Finance (via CORS proxy)</span>
+  </div>
+</footer>
+
+<!-- ═══════════════ SCRIPTS ═══════════════ -->
+<script>
+'use strict';
+
+// ═══════════════════════════════════════════════════════
+// CONFIGURATION
+// ═══════════════════════════════════════════════════════
+
+const CORS_PROXY    = 'https://api.allorigins.win/raw?url=';
+const YF_QUOTE      = 'https://query1.finance.yahoo.com/v7/finance/quote';
+const YF_CHART      = 'https://query1.finance.yahoo.com/v8/finance/chart';
+const REFRESH_MS    = 4 * 60 * 60 * 1000;  // 4 hours
+const FETCH_TIMEOUT = 12_000;
+
+const ALL_SYMBOLS = [
+  '^AXJO','^AXSO','^AORD',
+  'AUDUSD=X','AUDEUR=X','AUDGBP=X','AUDJPY=X','AUDCNY=X',
+  'GC=F','BZ=F',
+  '^AXMJ','^AXFJ','^AXHJ','^AXEJ','^AXDJ','^AXIJ','^AXPJ','^AXTJ','^AXUJ',
+].join(',');
+
+const SECTOR_CONFIG = [
+  { ticker:'^AXMJ', name:'Materials',      desc:'Mining & metals; largest ASX sector' },
+  { ticker:'^AXFJ', name:'Financials',     desc:'Banks, insurers & wealth managers' },
+  { ticker:'^AXHJ', name:'Healthcare',     desc:'Pharmaceuticals & med-tech' },
+  { ticker:'^AXEJ', name:'Energy',         desc:'Oil, gas & renewables' },
+  { ticker:'^AXDJ', name:'Consumer Disc.', desc:'Retail, autos & leisure' },
+  { ticker:'^AXIJ', name:'Industrials',    desc:'Construction, transport & logistics' },
+  { ticker:'^AXPJ', name:'Real Estate',    desc:'REITs & property developers; rate-sensitive' },
+  { ticker:'^AXTJ', name:'Info Tech',      desc:'Software, hardware & IT services' },
+  { ticker:'^AXUJ', name:'Utilities',      desc:'Electricity & water providers' },
+];
+
+const FX_CONFIG = [
+  { ticker:'AUDEUR=X', pair:'AUD/EUR', desc:'AUD vs Euro' },
+  { ticker:'AUDGBP=X', pair:'AUD/GBP', desc:'AUD vs British Pound' },
+  { ticker:'AUDJPY=X', pair:'AUD/JPY', desc:'AUD vs Japanese Yen' },
+  { ticker:'AUDCNY=X', pair:'AUD/CNY', desc:'AUD vs Chinese Yuan' },
+];
+
+// ═══════════════════════════════════════════════════════
+// STATIC MACRO DATA  (update manually at each ABS/RBA release)
+// ═══════════════════════════════════════════════════════
+
+const MACRO = {
+  rba:           4.35,  // RBA cash rate %
+  cpi:           3.4,   // Annual CPI %
+  unemployment:  4.1,   // Unemployment rate %
+  gdp:           1.5,   // Annual GDP growth %
+  tradeBalance:  5.2,   // AUD billions, monthly surplus
+  avix:          18.4,  // ASX implied volatility
+  participation: 66.8,  // Labour force participation %
+  yields: { '3M':4.30,'6M':4.28,'1Y':4.20,'2Y':4.10,'3Y':4.05,'5Y':4.12,'7Y':4.20,'10Y':4.32,'15Y':4.38,'20Y':4.42,'30Y':4.45 },
+};
+
+const ECON = {
+  neutral:   2.50,  // Estimated RBA neutral real rate
+  target:    2.5,   // RBA inflation midpoint target
+  potential: 2.50,  // Long-run Australian GDP potential
+  nairu:     4.25,  // NAIRU estimate (OECD/RBA)
+  audPPP:    0.72,  // OECD PPP estimate for AUD/USD
+};
+
+// ═══════════════════════════════════════════════════════
+// DEMO / FALLBACK DATA
+// ═══════════════════════════════════════════════════════
+
+const DEMO_QUOTES = {
+  '^AXJO':    { price:7842,   change:42.1,    changePct:0.54  },
+  '^AXSO':    { price:3124,   change:-9.7,    changePct:-0.31 },
+  '^AORD':    { price:8071,   change:38.6,    changePct:0.48  },
+  'AUDUSD=X': { price:0.6312, change:-0.0014, changePct:-0.22 },
+  'AUDEUR=X': { price:0.5821, change:0.0008,  changePct:0.14  },
+  'AUDGBP=X': { price:0.4973, change:-0.0004, changePct:-0.08 },
+  'AUDJPY=X': { price:95.42,  change:0.29,    changePct:0.31  },
+  'AUDCNY=X': { price:4.5618, change:-0.0087, changePct:-0.19 },
+  'GC=F':     { price:2661,   change:31.6,    changePct:1.2   },
+  'BZ=F':     { price:83.40,  change:0.50,    changePct:0.6   },
+  '^AXMJ':    { changePct:1.8  },
+  '^AXFJ':    { changePct:0.6  },
+  '^AXHJ':    { changePct:1.1  },
+  '^AXEJ':    { changePct:-0.9 },
+  '^AXDJ':    { changePct:-0.4 },
+  '^AXIJ':    { changePct:0.3  },
+  '^AXPJ':    { changePct:-1.2 },
+  '^AXTJ':    { changePct:2.1  },
+  '^AXUJ':    { changePct:0.1  },
+};
+
+const DEMO_HISTORY = {
+  '^AXJO':    [7620,7650,7680,7700,7720,7710,7740,7760,7800,7820,7842],
+  '^AXSO':    [3180,3170,3160,3155,3140,3148,3136,3130,3125,3128,3124],
+  '^AORD':    [7850,7880,7900,7920,7940,7930,7960,7980,8020,8048,8071],
+  'AUDUSD=X': [0.638,0.635,0.632,0.630,0.628,0.634,0.633,0.631,0.630,0.633,0.6312],
+  'GC=F':     [2420,2480,2520,2550,2590,2610,2640,2660,2650,2655,2661],
+  'BZ=F':     [79,80,81,80,82,83,82,83,83.1,83.2,83.4],
+};
+
+// ═══════════════════════════════════════════════════════
+// CHART INSTANCES
+// ═══════════════════════════════════════════════════════
+
+const CHARTS = {};
+
+// ═══════════════════════════════════════════════════════
+// UTILITIES
+// ═══════════════════════════════════════════════════════
+
+function numFmt(v, dec=0) { return v.toFixed(dec).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+
+function fmtPrice(price, ticker) {
+  if (price == null) return '—';
+  const isFx = ticker?.includes('=X');
+  if (isFx && price < 10)   return price.toFixed(4);
+  if (isFx && price < 1000) return price.toFixed(2);
+  return numFmt(price, price < 10 ? 2 : 0);
+}
+
+function fmtChange(change, ticker) {
+  if (change == null) return '—';
+  const sign = change >= 0 ? '+' : '';
+  const isFx = ticker?.includes('=X');
+  if (isFx && Math.abs(change) < 1) return `${sign}${change.toFixed(4)}`;
+  if (Math.abs(change) < 1)         return `${sign}${change.toFixed(3)}`;
+  return `${sign}${numFmt(change, 1)}`;
+}
+
+function fmtPct(pct) {
+  if (pct == null) return '—';
+  const sign = pct >= 0 ? '+' : '';
+  return `${sign}${pct.toFixed(2)}%`;
+}
+
+function setEl(id, text)   { const e = document.getElementById(id); if (e) e.textContent = text; }
+function setHtml(id, html) { const e = document.getElementById(id); if (e) e.innerHTML = html; }
+
+function showToast(msg, dur=5000) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), dur);
+}
+
+function qPct(quotes, ticker)   { return quotes[ticker]?.changePct ?? DEMO_QUOTES[ticker]?.changePct ?? 0; }
+function qPrice(quotes, ticker) { return quotes[ticker]?.price ?? DEMO_QUOTES[ticker]?.price ?? null; }
+
+// ═══════════════════════════════════════════════════════
+// NETWORK
+// ═══════════════════════════════════════════════════════
+
+async function proxyFetch(url) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT);
+  try {
+    const res = await fetch(CORS_PROXY + encodeURIComponent(url), { signal: ctrl.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } finally { clearTimeout(t); }
+}
+
+async function fetchBulkQuotes() {
+  const url = `${YF_QUOTE}?symbols=${encodeURIComponent(ALL_SYMBOLS)}&fields=regularMarketPrice,regularMarketChange,regularMarketChangePercent,regularMarketPreviousClose,fiftyTwoWeekHigh,fiftyTwoWeekLow`;
+  const data = await proxyFetch(url);
+  const map = {};
+  for (const q of (data.quoteResponse?.result ?? [])) {
+    map[q.symbol] = { price:q.regularMarketPrice, change:q.regularMarketChange, changePct:q.regularMarketChangePercent, prevClose:q.regularMarketPreviousClose, week52High:q.fiftyTwoWeekHigh, week52Low:q.fiftyTwoWeekLow };
+  }
+  return map;
+}
+
+async function fetchHistory(ticker) {
+  const data = await proxyFetch(`${YF_CHART}/${encodeURIComponent(ticker)}?interval=1d&range=1mo`);
+  return (data.chart?.result?.[0]?.indicators?.quote?.[0]?.close ?? []).filter(v => v != null);
+}
+
+// ═══════════════════════════════════════════════════════
+// CHART HELPERS
+// ═══════════════════════════════════════════════════════
+
+Chart.defaults.color = '#4a5e80';
+Chart.defaults.font.family = "'Segoe UI', system-ui, sans-serif";
+
+function buildGrad(ctx, h, color) {
+  const g = ctx.createLinearGradient(0,0,0,h);
+  g.addColorStop(0, color+'55'); g.addColorStop(1, color+'00');
+  return g;
+}
+
+function sparkline(id, data, color) {
+  const canvas = document.getElementById(id);
+  if (!canvas) return null;
+  const ctx = canvas.getContext('2d');
+  return new Chart(ctx, {
+    type: 'line',
+    data: { labels: data.map((_,i)=>i), datasets: [{ data, borderColor:color, borderWidth:2, pointRadius:0, fill:true, backgroundColor:buildGrad(ctx,60,color), tension:0.4 }] },
+    options: { responsive:true, maintainAspectRatio:false, animation:false, plugins:{ legend:{display:false}, tooltip:{enabled:false} }, scales:{ x:{display:false}, y:{display:false} } },
+  });
+}
+
+function updateSparkline(chart, data, color) {
+  if (!chart) return;
+  chart.data.labels = data.map((_,i)=>i);
+  chart.data.datasets[0].data = data;
+  chart.data.datasets[0].borderColor = color;
+  chart.data.datasets[0].backgroundColor = buildGrad(chart.ctx, 60, color);
+  chart.update('none');
+}
+
+// ═══════════════════════════════════════════════════════
+// DOM UPDATE FUNCTIONS
+// ═══════════════════════════════════════════════════════
+
+function updateHeroCard(prefix, ticker, quotes, isFx=false) {
+  const q = quotes[ticker] ?? DEMO_QUOTES[ticker];
+  if (!q) return;
+  const { price, change, changePct } = q;
+  const up = change >= 0; const color = up ? 'green' : 'red';
+  const badge = document.getElementById(`${prefix}-badge`);
+  const valEl = document.getElementById(`${prefix}-val`);
+  const chgEl = document.getElementById(`${prefix}-chg`);
+  if (badge) { badge.className = `hero-badge ${color}`; badge.textContent = `${up?'▲':'▼'} ${fmtPct(changePct)}`; }
+  if (valEl)  valEl.textContent = fmtPrice(price, ticker);
+  if (chgEl) { chgEl.className = `hero-change ${up?'up':'down'}`; chgEl.textContent = fmtChange(change, ticker) + (isFx ? '' : ' pts'); }
+  if (prefix === 'audusd' && q.week52High) setEl('audusd-sub', `52w: ${q.week52Low?.toFixed(4)} – ${q.week52High?.toFixed(4)}`);
+}
+
+function renderSectors(quotes) {
+  const grid = document.getElementById('sectorGrid'); grid.innerHTML = '';
+  SECTOR_CONFIG.forEach(s => {
+    const pct = qPct(quotes, s.ticker);
+    const up = pct >= 0; const intensity = Math.min(Math.abs(pct)/3, 1);
+    const div = document.createElement('div');
+    div.className = 'sector-card'; div.title = s.desc;
+    div.style.cssText = `background:rgba(${up?'0,201,122':'255,77,109'},${0.08+intensity*0.22});border:1px solid rgba(${up?'0,201,122':'255,77,109'},0.3)`;
+    div.innerHTML = `<div class="sector-name" style="color:${up?'#00c97a':'#ff4d6d'}">${s.name}</div><div class="sector-change" style="color:${up?'#00c97a':'#ff4d6d'}">${fmtPct(pct)}</div><div class="sector-desc">${s.desc}</div>`;
+    grid.appendChild(div);
+  });
+}
+
+function renderFxGrid(quotes) {
+  const grid = document.getElementById('fxGrid'); grid.innerHTML = '';
+  FX_CONFIG.forEach(f => {
+    const q = quotes[f.ticker] ?? DEMO_QUOTES[f.ticker]; const up = (q?.change??0) >= 0;
+    const div = document.createElement('div'); div.className = `card ${up?'green':'red'}`;
+    div.innerHTML = `<div class="card-label">${f.pair}<div class="tooltip-icon">i<span class="tooltip-text">${f.desc}</span></div></div><div class="card-value" style="font-size:24px">${fmtPrice(q?.price,f.ticker)}</div><div class="card-change ${up?'up':'down'}">${up?'▲':'▼'} ${fmtPct(q?.changePct)}</div><div class="card-sub">${f.desc}</div>`;
+    grid.appendChild(div);
+  });
+}
+
+function updateGold(quotes) {
+  const gold = quotes['GC=F'] ?? DEMO_QUOTES['GC=F'];
+  const fx   = quotes['AUDUSD=X'] ?? DEMO_QUOTES['AUDUSD=X'];
+  if (!gold) return;
+  const up = gold.change >= 0; const audPrice = fx?.price ? gold.price / fx.price : null;
+  const card = document.getElementById('gold-card'); if (card) card.className = `card ${up?'green':'red'}`;
+  setHtml('gold-val', audPrice ? `$${numFmt(audPrice,0)}<span style="font-size:14px;color:var(--text-muted)">/oz AUD</span>` : `$${numFmt(gold.price,0)}<span style="font-size:14px;color:var(--text-muted)">/oz USD</span>`);
+  const chg = document.getElementById('gold-chg'); if (chg) { chg.className=`card-change ${up?'up':'down'}`; chg.textContent=`${up?'▲':'▼'} ${fmtPct(gold.changePct)} today`; }
+  setEl('gold-sub', `USD price: $${numFmt(gold.price,0)}/oz`);
+}
+
+function updateBrent(quotes) {
+  const q = quotes['BZ=F'] ?? DEMO_QUOTES['BZ=F']; if (!q) return;
+  const up = q.change >= 0;
+  const card = document.getElementById('brent-card'); if (card) card.className = `card ${up?'green':'amber'}`;
+  setHtml('brent-val', `$${q.price.toFixed(2)}<span style="font-size:14px;color:var(--text-muted)">/bbl USD</span>`);
+  const chg = document.getElementById('brent-chg'); if (chg) { chg.className=`card-change ${up?'up':'down'}`; chg.textContent=`${up?'▲':'▼'} ${fmtPct(q.changePct)} today`; }
+}
+
+// ═══════════════════════════════════════════════════════
+// MARKET STATUS & CLOCK
+// ═══════════════════════════════════════════════════════
+
+function updateMarketStatus() {
+  const sydney = new Date(new Date().toLocaleString('en-US',{timeZone:'Australia/Sydney'}));
+  const day = sydney.getDay(); const mins = sydney.getHours()*60 + sydney.getMinutes();
+  const dot = document.getElementById('marketDot'); const txt = document.getElementById('marketStatusText');
+  let open = false, label = '';
+  if (day===0||day===6)   { label='ASX Closed (Weekend)'; }
+  else if (mins < 600)    { label='Pre-market'; }
+  else if (mins < 960)    { open=true; label='ASX Open'; }
+  else                    { label='ASX After-hours'; }
+  if (dot) dot.className = `status-dot${open?'':' closed'}`;
+  if (txt) txt.textContent = label;
+}
+
+function updateClock() {
+  setEl('clock', new Date().toLocaleTimeString('en-AU',{timeZone:'Australia/Sydney',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false})+' AEDT');
+  updateMarketStatus();
+}
+updateClock(); setInterval(updateClock, 1000);
+
+// ═══════════════════════════════════════════════════════
+// ██  ANALYSIS ENGINE  ██
+// ═══════════════════════════════════════════════════════
+
+function sigBadge(text, type) {
+  const cls = { bull:'sig-bull', bear:'sig-bear', neutral:'sig-neutral', caution:'sig-caution' }[type] ?? 'sig-neutral';
+  return `<span class="sig-badge ${cls}">${text}</span>`;
+}
+
+function generateReport(quotes) {
+  // ── Extract live data ──────────────────────────────
+  const asx200Pct   = qPct(quotes,   '^AXJO');
+  const asx200Price = qPrice(quotes, '^AXJO') ?? 7842;
+  const audUsd      = qPrice(quotes, 'AUDUSD=X') ?? 0.6312;
+  const audUsdPct   = qPct(quotes,   'AUDUSD=X');
+  const goldUsd     = qPrice(quotes, 'GC=F') ?? 2661;
+  const goldPct     = qPct(quotes,   'GC=F');
+  const brentUsd    = qPrice(quotes, 'BZ=F') ?? 83.40;
+  const brentPct    = qPct(quotes,   'BZ=F');
+  const goldAud     = goldUsd / audUsd;
+  const ironOrePct  = -2.1; // static until we have a live iron ore feed
+
+  const sec = {}; SECTOR_CONFIG.forEach(s => { sec[s.ticker] = qPct(quotes, s.ticker); });
+  const audJpy    = qPrice(quotes, 'AUDJPY=X') ?? 95.42;
+  const audJpyPct = qPct(quotes,   'AUDJPY=X');
+
+  // ── Derived analytics ──────────────────────────────
+  const y        = MACRO.yields;
+  const spread_3M_10Y = y['10Y'] - y['3M'];           // Estrella-Mishkin recession predictor
+  const spread_2Y_10Y = y['10Y'] - y['2Y'];           // term premium
+  const realRate  = MACRO.rba - MACRO.cpi;             // ex-post real rate
+  // Taylor (1993) rule:  r = r* + π + 0.5(π − π*) + 0.5(y_gap)
+  const taylorRate  = ECON.neutral + MACRO.cpi + 0.5*(MACRO.cpi - ECON.target) + 0.5*(MACRO.gdp - ECON.potential);
+  const taylorGap   = MACRO.rba - taylorRate;          // negative = below prescription
+  const outputGap   = MACRO.gdp  - ECON.potential;     // negative = below potential
+  const unemployGap = MACRO.unemployment - ECON.nairu; // negative = tight labour
+  const pppDevPct   = ((audUsd - ECON.audPPP) / ECON.audPPP) * 100;  // % from PPP
+
+  // Sector rotation (Pring framework)
+  const cyclicalAvg  = (sec['^AXMJ'] + sec['^AXEJ'] + sec['^AXDJ'] + sec['^AXFJ'] + sec['^AXTJ']) / 5;
+  const defensiveAvg = (sec['^AXHJ'] + sec['^AXUJ']) / 2;
+  const rotBias      = cyclicalAvg - defensiveAvg;
+
+  const sortedSec  = [...SECTOR_CONFIG].map(s=>({...s,pct:sec[s.ticker]})).sort((a,b)=>b.pct-a.pct);
+  const topSector  = sortedSec[0];
+  const botSector  = sortedSec[sortedSec.length-1];
+  const sectorsUp  = sortedSec.filter(s=>s.pct>0).length;
+
+  // ── Plain-English box helper ───────────────────────
+  function plain(text) {
+    return `<div class="plain-box"><div class="plain-label">In Plain Terms</div><p>${text}</p></div>`;
+  }
+
+  // ── Signal determination ───────────────────────────
+  const eqSig   = asx200Pct>0.4 && rotBias>0 ? 'bull' : asx200Pct>0 ? 'neutral' : asx200Pct>-0.5 ? 'caution' : 'bear';
+  const fxSig   = audUsdPct>0.2 ? 'bull' : audUsdPct<-0.3 ? 'bear' : 'neutral';
+  const rateSig = taylorGap < -1.2 ? 'caution' : realRate > 0.5 ? 'neutral' : 'bull';
+  const cmdSig  = goldPct>0.3 && brentPct>0.3 ? 'caution' : goldPct>0.5 ? 'neutral' : 'bear';
+  const macroSig = outputGap < -0.8 && MACRO.cpi > ECON.target+0.5 ? 'caution' : outputGap < 0 ? 'neutral' : 'bull';
+
+  const verdicts = {
+    eq:   { bull:'Constructive',  neutral:'Cautiously Bullish', caution:'Guarded', bear:'Risk-Off' }[eqSig],
+    fx:   { bull:'AUD Supported', neutral:'AUD Rangebound',     bear:'AUD Pressured', caution:'AUD Mixed' }[fxSig] ?? 'Rangebound',
+    rate: { caution:'Policy Divergence', neutral:'Restrictive / Watching', bull:'Easing Bias Building' }[rateSig] ?? 'Watching',
+    cmd:  { bull:'Gold-Led Upside', neutral:'Gold Resilient', caution:'Oil Inflationary', bear:'Commodity Headwinds' }[cmdSig],
+    macro:{ caution:'Soft Landing Risk', neutral:'Below-Trend Growth', bull:'Goldilocks Path' }[macroSig],
+  };
+
+  // ── Helper: Pring phase label ──────────────────────
+  function pringPhase() {
+    if (cyclicalAvg>0 && rotBias>0.3 && MACRO.gdp>ECON.potential)
+      return 'a <strong>mid-cycle expansion (Pring Phase 3–4)</strong>, characterised by synchronised gains across cyclical sectors with broad earnings momentum';
+    if (cyclicalAvg>defensiveAvg && MACRO.gdp<ECON.potential)
+      return 'an <strong>early-recovery configuration (Pring Phase 2–3)</strong>, where cyclical leadership is discounting future improvement despite below-trend current growth';
+    if (cyclicalAvg<defensiveAvg && MACRO.gdp<ECON.potential)
+      return 'a <strong>late-cycle defensive rotation (Pring Phase 5–6)</strong>, consistent with peak-earnings conditions and deteriorating economic momentum';
+    return 'a <strong>transitional phase</strong> with mixed signals across the business-cycle framework';
+  }
+
+  function vixLabel(v) {
+    if (v<15) return 'complacency — historically a precursor to volatility mean-reversion';
+    if (v<20) return 'moderate caution: institutional hedging is orderly, not panicked';
+    if (v<25) return 'elevated anxiety — risk-premium is expanding and options-implied tails are widening';
+    return 'acute stress — forced deleveraging is likely active and liquidity in secondary names may be impaired';
+  }
+
+  // ── I. Equity Markets ──────────────────────────────
+  function sEquity() {
+    const dir      = asx200Pct>=0 ? 'advanced' : 'retreated';
+    const breadth  = sectorsUp>=7 ? 'broad-based breadth ('+sectorsUp+'/'+SECTOR_CONFIG.length+' sectors positive)' : sectorsUp>=5 ? 'mixed breadth ('+sectorsUp+'/'+SECTOR_CONFIG.length+' sectors positive)' : 'narrow leadership ('+sectorsUp+'/'+SECTOR_CONFIG.length+' sectors positive, signalling selective rather than broad conviction)';
+    const rotDesc  = rotBias>0.3 ? 'risk-on cyclical rotation' : rotBias<-0.3 ? 'defensive rotation away from cyclicals' : 'broadly neutral sector balance';
+    const reitNote = sec['^AXPJ']<-0.5 ? `<strong>A-REITs continue to underperform (${sec['^AXPJ'].toFixed(1)}%)</strong>, consistent with the Gordon Growth Model's discount-rate channel: higher long-bond yields mechanically compress present values of income-generating assets, and the asset class remains the most rate-sensitive equity proxy on the ASX.` : sec['^AXPJ']>0.3 ? `<strong>A-REIT resilience (+${sec['^AXPJ'].toFixed(1)}%)</strong> suggests the bond market's near-flat yield curve is encouraging investors to extend duration in real assets, a pattern historically associated with late-cycle rate stabilisation.` : '';
+    const techNote = sec['^AXTJ']>1.0 ? `<strong>Information Technology's outperformance (+${sec['^AXTJ'].toFixed(1)}%)</strong> implies multiple expansion — markets are pricing in longer-duration earnings growth, a signal that is consistent with a forward-looking expectation of monetary easing.` : '';
+    const plainText = `The ASX has <strong>${asx200Pct>=0?'gained':'lost'} ${Math.abs(asx200Pct).toFixed(2)}%</strong> today to ${numFmt(asx200Price,0)} points. The more telling story is <em>which sectors are leading</em>: when growth-oriented sectors like Materials and Technology outperform defensives like Healthcare and Utilities, it signals that investors are positioned for an improving economic environment — which is the pattern today. Conversely, defensive outperformance indicates investors are rotating toward lower-risk income, typically ahead of softer conditions. The A-VIX at ${MACRO.avix} is the market's implied volatility reading — it reflects the level of uncertainty investors are pricing in. A reading of ${MACRO.avix} falls in the moderate range, indicating orderly conditions without signs of stress-driven selling or forced portfolio repositioning. ${sec['^AXPJ']<-0.3?`A-REITs are underperforming because listed property trusts are priced like long-duration bonds — when interest rates remain elevated, the present value of their future income streams declines, pushing prices lower.`:''}`;
+    return `<p>The <strong>S&P/ASX 200 has ${dir} ${Math.abs(asx200Pct).toFixed(2)}%</strong> to ${numFmt(asx200Price,0)} points, with ${breadth}. <strong>${topSector.name} leads</strong> at ${fmtPct(topSector.pct)}, while <strong>${botSector.name} lags</strong> at ${fmtPct(botSector.pct)}.</p>
+    <p>Sector attribution reveals a <strong>${rotDesc}</strong>. Applying the Pring (2002) business-cycle sector rotation framework, this profile is consistent with ${pringPhase()}. ${reitNote} ${techNote}</p>
+    <p>The <strong>A-VIX at ${MACRO.avix}</strong> reflects ${vixLabel(MACRO.avix)}. This level is consistent with orderly price discovery; however, it also indicates that options participants are maintaining precautionary hedges against near-term catalysts, including the next CPI print and any shift in RBA forward guidance.</p>
+    ${plain(plainText)}`;
+  }
+
+  // ── II. Monetary Policy & Rates ────────────────────
+  function sRates() {
+    const taylorSign   = taylorGap<0 ? 'below' : 'above';
+    const taylorAbsGap = Math.abs(taylorGap).toFixed(2);
+    const realDesc     = realRate>1.2 ? 'genuinely restrictive — historically associated with material slowing in credit growth and business investment with a 6–12 month lag' : realRate>0 ? 'mildly restrictive in real terms — sufficient to slow demand without triggering sharp contraction' : 'accommodative in real terms, which may be insufficient to anchor inflation expectations';
+    const curveDesc    = spread_3M_10Y<0 ? `<strong>inverted by ${Math.abs(spread_3M_10Y*100).toFixed(0)}bps — a formal recession warning under the Estrella-Mishkin (1998) model</strong>` : spread_3M_10Y<0.15 ? `<strong>near-flat (${(spread_3M_10Y*100).toFixed(0)}bps) — a late-cycle stress signal</strong>` : `<strong>modestly normal (+${(spread_3M_10Y*100).toFixed(0)}bps)</strong>`;
+    const cutSignal    = MACRO.cpi<ECON.target+0.8 && outputGap<-0.8 ? 'The combination of decelerating inflation and a negative output gap is building the empirical foundation for a rate-cutting cycle. Market pricing implies a first 25bp cut within 2–3 meetings.' : 'The RBA will require further confirmation that CPI is sustainably within the 2–3% target before easing. A premature cut risks unhinging inflation expectations, given the remaining above-target gap.';
+
+    const plainText = `The RBA's cash rate of <strong>${MACRO.rba}%</strong> is running below what the Taylor Rule prescribes (${taylorRate.toFixed(1)}%), meaning the Board is holding rates at a level that prioritises growth stability alongside inflation control — not because it has abandoned its inflation mandate, but because the output gap justifies the trade-off. The real rate (cash rate minus CPI) is <strong>${realRate.toFixed(2)}%</strong>, which is mildly restrictive: enough to cool demand, but not so aggressive as to engineer a hard contraction. The flat yield curve is the more significant signal. When short-term government borrowing costs approach or match long-term ones, bond markets are pricing a slowdown — or signalling that they expect rate cuts ahead. Historically, an inverted or flat 3M–10Y curve has preceded recessions with a 4–8 quarter lead. The current configuration doesn't guarantee a recession, but it does indicate that fixed income markets have materially reduced their growth expectations. <strong>The operational implication: if CPI continues to track lower and the output gap remains negative, the empirical preconditions for a 2026 easing cycle are forming.</strong>`;
+    return `<p>At <strong>${MACRO.rba}%, the RBA cash rate sits ${taylorSign} the Taylor Rule prescription of ${taylorRate.toFixed(2)}%</strong> (gap: ${taylorSign==='below'?'−':'+'}${taylorAbsGap}pp). The Taylor (1993) rule is computed as: <em>r = r* + π + 0.5(π − π*) + 0.5(y − y*)</em>, where r* = ${ECON.neutral}% (neutral rate), π = ${MACRO.cpi}%, π* = ${ECON.target}%, y − y* = ${outputGap.toFixed(1)}pp. The ${taylorAbsGap}pp divergence indicates the RBA is placing material weight on the growth-stability objective under its flexible average inflation targeting framework, accepting a temporarily accommodative stance relative to a pure price-stability mandate.</p>
+    <p>The <strong>real cash rate of ${realRate.toFixed(2)}%</strong> (nominal rate less headline CPI) renders policy <strong>${realDesc}</strong>. Wicksellian theory posits that when the policy rate exceeds the natural rate of interest, aggregate demand is depressed and inflationary pressure recedes; the current real rate configuration is broadly consistent with this disinflationary transmission path.</p>
+    <p>The <strong>3M–10Y yield spread is ${curveDesc}</strong>, and the 2Y–10Y spread stands at +${(spread_2Y_10Y*100).toFixed(0)}bps. Estrella &amp; Mishkin (1998) established the 3M–10Y spread as among the most robust leading indicators of recession in advanced economies. The near-flat configuration warrants vigilance. ${cutSignal}</p>
+    ${plain(plainText)}`;
+  }
+
+  // ── III. Foreign Exchange ──────────────────────────
+  function sFX() {
+    const pppDisc   = Math.abs(pppDevPct).toFixed(1);
+    const pppLabel  = pppDevPct < -5 ? `approximately <strong>${pppDisc}% undervalued</strong> relative to the OECD Purchasing Power Parity estimate of ~${ECON.audPPP}` : pppDevPct > 5 ? `modestly overvalued on a PPP basis (OECD estimate: ~${ECON.audPPP})` : `near PPP fair value (OECD estimate: ~${ECON.audPPP})`;
+    const rateAdv   = (5.375 - MACRO.rba).toFixed(2);
+    const ironLink  = sec['^AXMJ']<0 ? `The concurrent Materials sector weakness signals that iron ore's commodity-channel transmission into the AUD (Kearns &amp; Lowe, 2011) is active, typically operating with a 2–4 week lag into spot FX.` : `Positive Materials sector performance provides modest AUD support via the commodity channel, partially offsetting the rate-differential headwind.`;
+    const carryNote = audJpyPct>0 ? `<strong>AUD/JPY is advancing (+${audJpyPct.toFixed(2)}%)</strong>, indicating carry-trade positioning remains intact — this is a contemporaneous risk-on signal. A reversal in AUD/JPY has historically preceded broader equity risk-off episodes with a short lead.` : `<strong>AUD/JPY softness (${audJpyPct.toFixed(2)}%)</strong> suggests incremental carry-trade unwinding — a mild risk-off signal consistent with JPY repatriation demand or a BOJ policy signal.`;
+
+    const plainText = `The AUD is trading at a <strong>${Math.abs(pppDevPct).toFixed(0)}% discount to OECD purchasing power parity</strong> — meaning the currency is measurably cheap relative to what long-run price-level convergence would imply. The primary driver is the interest rate differential: with US rates at ~5.25–5.50% against the RBA's ${MACRO.rba}%, capital flows naturally seek the higher yield, applying persistent structural pressure on the AUD. This is not an anomaly — it is Uncovered Interest Rate Parity operating as expected. The consequence for the real economy is a dual effect: the import bill rises (adding modest CPI pressure on tradeable goods), while export revenue translates into more Australian dollars per unit sold — a partial offset that benefits resource and agricultural exporters. Australia's $${MACRO.tradeBalance}B monthly trade surplus provides a structural current account anchor. <strong>The medium-term case for AUD recovery depends on two variables: US rate cuts (which narrow the differential) and a Chinese demand recovery (which lifts commodity prices and supports the AUD via the commodity channel).</strong> Both are on the 12–18 month horizon.`;
+    return `<p><strong>AUD/USD trades at ${audUsd.toFixed(4)}</strong> (${fmtPct(audUsdPct)} on the session), placing the currency at <strong>${pppLabel}</strong>. Uncovered Interest Rate Parity (UIP) theory predicts that with the US Federal Funds Rate at ~5.25–5.50% and the RBA at ${MACRO.rba}%, a ${rateAdv}pp rate differential structurally favours USD appreciation, consistent with the observed discount to PPP.</p>
+    <p>${ironLink} Over the medium term, Australia's <strong>$${MACRO.tradeBalance}B monthly trade surplus</strong> constitutes a structural current-account support for the AUD. The Balassa-Samuelson framework links persistent surpluses to a gradual currency appreciation bias over multi-year horizons, though the near-term rate-differential overhang constrains this impulse.</p>
+    <p>${carryNote} On a net trade-weighted basis, AUD movements against JPY and CNY provide partial offset to USD headwinds; the overall TWI impact is assessed as <strong>${Math.abs(audUsdPct)<0.3?'broadly neutral':'directionally '+((audUsdPct<0)?'negative':'positive')} for import costs</strong> and near-term headline CPI pass-through.</p>
+    ${plain(plainText)}`;
+  }
+
+  // ── IV. Commodities & Terms of Trade ──────────────
+  function sCommodities() {
+    const goldAudFmt = numFmt(goldAud, 0);
+    const goldProducerNote = goldAud>4000 ? `At A$${goldAudFmt}/oz, domestic gold producers are operating with historically elevated margins — this is materially supportive of earnings upgrades across ASX gold names and consistent with sector outperformance.` : `The A$${goldAudFmt}/oz level is below the threshold at which many mid-tier ASX gold producers achieve optimal project economics.`;
+    const goldMacroRole = goldPct>0.5 ? 'The gold advance carries a dual interpretation: an inflation-hedge motive (Fisher, 1930) and a safe-haven demand impulse (Keynesian precautionary motive). The simultaneous presence of both signals a market environment with genuine macro uncertainty.' : goldPct<-0.3 ? 'Gold softness suggests risk appetite is improving — investors are rotating out of safe-haven assets toward growth-oriented instruments, a pattern consistent with risk-on equity leadership.' : 'Gold\'s consolidation implies the inflation-hedge and safe-haven motives are in near-equilibrium, consistent with a market in a regime-transition wait-and-see state.';
+    const ironImpact = ironOrePct < 0 ? `<strong>Iron ore has weakened today (est. ${ironOrePct.toFixed(1)}%)</strong>, applying simultaneous pressure to (1) the Materials sector via the earnings channel, (2) the AUD via the commodity-channel of exchange rate transmission, and (3) government revenue via royalty receipts. The $150–160/t range is a critical zone: below $150/t, major producers begin to revise capital allocation, and spot price signals begin to flow into contract re-pricing.` : `Iron ore stability around $158/t provides a neutral backdrop for the Materials sector; Chinese demand signals will be the next directional catalyst.`;
+    const oilInflation = brentPct>0.5 ? `Brent's +${brentPct.toFixed(1)}% session gain adds to near-term inflationary risk. A sustained 10% rise in crude adds approximately <strong>0.3–0.4pp to Australian headline CPI</strong> over two quarters via direct petrol-price pass-through, a consideration the RBA will monitor at its next meeting.` : `Brent's relative stability removes one near-term upside inflation risk from the RBA's policy calculus.`;
+
+    const plainText = `Australia's commodity exposure creates three distinct macro transmission channels. <strong>Gold at A$${goldAudFmt}/oz</strong> is significant primarily because of its AUD denomination: even when USD gold moves modestly, a weak Australian dollar amplifies local-currency returns for domestic producers, expanding margins disproportionately. The macro signal embedded in gold's direction reflects the balance between inflation-hedge demand and genuine risk aversion — both of which have been present in the current environment. <strong>Iron ore</strong> is the more consequential variable for Australia's national income. China absorbs the majority of Australia's iron ore exports, and price movements ripple through the earnings of ASX Materials names, government royalty revenue, and the AUD via the commodity-channel transmission mechanism. The current price sits near a critical threshold: sustained weakness below $150/t would begin to affect project economics and capital allocation at major producers. <strong>Oil</strong> operates as a direct inflation input: a 10% sustained rise in Brent adds approximately 0.3–0.4pp to headline CPI over two quarters, which directly affects the timing of the RBA's easing cycle. As a net oil importer, Australia has no natural hedge against this cost.`;
+    return `<p><strong>Gold (XAU) has ${goldPct>=0?'advanced':'declined'} ${Math.abs(goldPct).toFixed(1)}% to US$${numFmt(goldUsd,0)}/oz</strong>, equating to approximately <strong>A$${goldAudFmt}/oz</strong> at the prevailing exchange rate. ${goldProducerNote} ${goldMacroRole}</p>
+    <p>${ironImpact} The primary demand driver remains China's steel-production cycle: incremental PBoC stimulus or a recovery in Chinese fixed-asset investment represents the single largest positive upside catalyst for the price, the AUD, and the ASX Materials sector, in that sequence.</p>
+    <p>${oilInflation} Australia's structural net oil-import position means Brent appreciation mechanically widens the current account via the trade-in-services account and creates mild stagflationary pressure — a dynamic that simultaneously complicates the RBA's ability to ease policy pre-emptively.</p>
+    ${plain(plainText)}`;
+  }
+
+  // ── V. Macroeconomic Backdrop ──────────────────────
+  function sMacro() {
+    const phillipsCurve = Math.abs(unemployGap)<0.3 ? `Unemployment at ${MACRO.unemployment}% sits within the NAIRU band (est. ${ECON.nairu}%), implying limited additional disinflationary impetus from the labour market alone. The post-pandemic flattening of the Phillips Curve makes the final leg of disinflation increasingly dependent on productivity dynamics and global goods-price deflation rather than domestic demand destruction.` : unemployGap>0.3 ? `Unemployment modestly above NAIRU (${unemployGap.toFixed(1)}pp slack) provides a mild disinflationary impulse via the wage channel — this is the RBA's preferred disinflationary mechanism, as it avoids forcing a sharper growth slowdown.` : `The labour market remains near full employment, limiting automatic disinflationary dynamics.`;
+    const gdpNote = `GDP growth of <strong>${MACRO.gdp}% represents a negative output gap of ${Math.abs(outputGap).toFixed(1)}pp</strong> relative to the estimated ${ECON.potential}% potential (RBA SOMP, 2025). New Keynesian theory establishes that a persistent negative output gap is a reliable mechanical disinflationary force; historically, a sustained 1pp output gap reduces underlying CPI by approximately <strong>0.3–0.5pp over four quarters</strong>. This remains the single most important structural force supporting CPI convergence to the target band.`;
+    const mortgageChannel = `The lagged impact of the 2022–2024 tightening cycle is still crystallising: approximately 35% of Australian mortgages are variable-rate, and a further cohort of fixed-rate loans is repricing in 2026. This creates a <strong>rolling consumption headwind</strong> that may not yet be fully visible in GDP prints, introducing downside risk to both growth and inflation simultaneously — the ideal soft-landing combination from the RBA's perspective.`;
+
+    const plainText = `The aggregate picture is a textbook late-cycle disinflation: <strong>CPI at ${MACRO.cpi}%</strong> is above target but on a downward trajectory, driven by goods deflation and cooling goods demand. The sticking point is services inflation (~4.2%), which is structurally less responsive to interest rates — it reflects domestic wage costs and non-tradeable pricing in housing, healthcare, and education, sectors where supply constraints, not demand excess, are the primary force. <strong>GDP growth at ${MACRO.gdp}%</strong> is running below potential (${ECON.potential}%), generating a negative output gap. This is, by design, disinflationary — the New Keynesian transmission mechanism operates precisely through this channel: subdued demand reduces pricing power across the economy over successive quarters. <strong>Labour market tightness at ${MACRO.unemployment}% unemployment</strong> is the main counterforce: near-full employment sustains services demand and wage growth, which feeds back into non-tradeable inflation. The resolution of this tension — between a slowing goods sector and a resilient services labour market — will determine the pace and magnitude of the RBA easing cycle. The base case is a soft landing; the tail risk is a prolonged plateau where inflation stays just above target and the RBA cannot justify cutting without risking credibility.`;
+    return `<p><strong>CPI at ${MACRO.cpi}% is easing</strong> (from 3.8% prior quarter), yet remains above the RBA's 2–3% target ceiling. Services inflation — the stickiest component at approximately 4.2% — is driven by non-tradeable prices in housing, education, and healthcare, sectors where monetary policy has limited direct efficacy. ${phillipsCurve}</p>
+    <p>${gdpNote}</p>
+    <p>The <strong>$${MACRO.tradeBalance}B monthly trade surplus</strong> reflects sustained Chinese resource demand and elevated LNG export volumes. While supportive of national income and the AUD, the concentration in commodities amplifies Australia's exposure to a China demand shock — the terms-of-trade channel operates as a natural macro amplifier in both directions. ${mortgageChannel}</p>
+    ${plain(plainText)}`;
+  }
+
+  // ── Investment Recommendations ─────────────────────
+  function recSection() {
+    const asxEntry = numFmt(Math.round(asx200Price*0.985/10)*10, 0);
+    const audDipLevel = (audUsd - 0.012).toFixed(4);
+
+    const stRecs = [
+      {
+        tag: asx200Pct > 0.5 ? 'hold' : 'buy',
+        asset: 'ASX 200 Broad Market',
+        reason: asx200Pct > 0.5 ? `Market has rallied ${asx200Pct.toFixed(2)}% today — most of the near-term gain is in price. Avoid chasing; wait for a pullback toward ${asxEntry}.` : `Recent weakness creates an entry. Near-term support at ${asxEntry}; risk/reward favours initiating.`,
+        plain: asx200Pct > 0.5 ? `<strong>The intraday move has already repriced the near-term opportunity.</strong> Chasing a market that has already rallied ${asx200Pct.toFixed(2)}% in a single session typically reduces the risk/reward ratio. A consolidation toward the ${asxEntry} level would restore a more favourable entry.` : `<strong>Pullbacks in a structurally supported market create asymmetric entry points.</strong> With an RBA easing cycle forming as the base case, broad equity weakness represents risk that is likely temporary, not directional.`,
+      },
+      {
+        tag: 'buy',
+        asset: 'ASX Gold Miners (NCM, NST, EVN)',
+        reason: `Gold in AUD at A$${numFmt(goldAud,0)}/oz provides historically wide margins. Operating leverage amplifies every dollar of price gain into outsized earnings growth.`,
+        plain: `<strong>Gold producers carry significant operating leverage at current AUD gold prices.</strong> A$${numFmt(goldAud,0)}/oz translates to materially wide operating margins across the sector — each dollar of incremental gold price appreciation flows through to earnings at a disproportionate rate relative to cost base, making these among the more defensible earnings-upgrade candidates in the current environment.`,
+      },
+      {
+        tag: sec['^AXPJ'] < -0.2 ? 'reduce' : 'hold',
+        asset: 'A-REITs (Property Trusts)',
+        reason: `3M–10Y spread of +${(spread_3M_10Y*100).toFixed(0)}bps provides no rate-cut signal yet. Discount rates remain elevated, capping valuations. Reduce to underweight until RBA cut is formally signalled.`,
+        plain: `<strong>${sec['^AXPJ'] < -0.2 ? 'Reduce exposure.' : 'Hold existing weight, but defer additions.'}</strong> A-REITs are duration-sensitive assets — their valuations are directly compressed by elevated discount rates. Until the RBA formally signals an easing path, the rate headwind is both real and unresolved. Anticipatory positioning is appropriate closer to when rate-cut probability exceeds 80% in overnight index swap markets.`,
+      },
+      {
+        tag: sec['^AXMJ'] < -0.3 ? 'reduce' : 'hold',
+        asset: 'Materials / Iron Ore Miners',
+        reason: `Iron ore at US$158/t with a ${ironOrePct.toFixed(1)}% session move. China demand uncertainty is the dominant risk. Reduce into any strength above current levels.`,
+        plain: `<strong>${sec['^AXMJ'] < -0.3 ? 'Trim into strength; reduce near-term overweight.' : 'Maintain existing positions; hold the line.'}</strong> The Materials sector is a binary China call at this stage of the cycle. Price direction from here is heavily contingent on whether Beijing delivers meaningful stimulus. Position sizing should reflect that uncertainty — concentrated exposure at current iron ore levels carries asymmetric downside relative to the upside case.`,
+      },
+      {
+        tag: 'hedge',
+        asset: 'AUD Exposure on Overseas Holdings',
+        reason: `Rate differential of ~${(5.375-MACRO.rba).toFixed(2)}pp vs USD combined with iron ore softness creates a dual headwind for AUD near-term.`,
+        plain: `<strong>Unhedged offshore exposure carries embedded currency risk that currently works in your favour — but may not for long.</strong> The AUD's discount to PPP is historically wide, and as the US–Australia rate differential narrows through 2026, mean reversion is the base case. Portfolios with material USD or EUR exposure should assess whether current AUD weakness justifies locking in the translation gain via FX hedging instruments.`,
+      },
+      {
+        tag: 'hold',
+        asset: 'Australian Banks (CBA, NAB, ANZ, WBC)',
+        reason: `Net interest margins stable; capital positions remain robust. Dividend yield attractive at current levels. No short-term catalyst to reduce.`,
+        plain: `<strong>The major banks present a stable risk-adjusted yield at current prices.</strong> Net interest margins remain supported by the prevailing rate environment, capital ratios are robust, and dividend yields are competitive relative to cash. The primary near-term risk is an abrupt deterioration in mortgage arrears — which the current labour market data does not support. No near-term catalyst to reduce.`,
+      },
+    ];
+
+    const ltRecs = [
+      {
+        tag: 'accum',
+        asset: 'ASX 200 — Accumulate on Pullbacks',
+        reason: `RBA easing cycle (75–100bps) expected to begin mid-2026. P/E multiple expansion is the primary return driver; target ${numFmt(Math.round(asx200Price*1.09/100)*100,0)}–${numFmt(Math.round(asx200Price*1.12/100)*100,0)} by end-2026.`,
+        plain: `<strong>The structural setup for broad equity appreciation over a 12-month horizon is supported by the expectation of a 75–100bp easing cycle.</strong> Falling discount rates mechanically expand price-to-earnings multiples, and the broad market is the most direct way to capture that re-rating. Systematic accumulation on pullbacks reduces the timing risk inherent in any single-point entry — the directional case is sound; the precise timing is not.`,
+      },
+      {
+        tag: 'buy',
+        asset: 'Financials — Overweight',
+        reason: `Post-rate-cut net interest margin stabilisation underpins earnings visibility. Banks are the primary institutional beneficiary of an orderly soft-landing scenario.`,
+        plain: `<strong>Financials are a primary institutional beneficiary of an orderly soft-landing scenario.</strong> As rates normalise, net interest margin compression is offset by improving credit quality and loan volume growth. The sector's consistent dividend profile makes it a structurally relevant holding for income-oriented mandates and superannuation portfolios with long investment horizons.`,
+      },
+      {
+        tag: 'buy',
+        asset: 'Healthcare — Overweight',
+        reason: `Defensive growth; structural demographic tailwind (aging population); earnings insulated from rate cycle volatility. Non-correlated with commodity cycles.`,
+        plain: `<strong>Healthcare is one of the few sectors offering both defensive cash flow characteristics and structural growth.</strong> Demand is underpinned by demographics — Australia's aging population creates a sustained multi-decade tailwind that is independent of the business cycle. Earnings visibility is high relative to cyclical sectors, and the asset class is uncorrelated with the commodity and rate cycles that dominate the broader ASX narrative.`,
+      },
+      {
+        tag: 'accum',
+        asset: 'A-REITs — Accumulate Before Rate Cuts',
+        reason: `A 75–100bp RBA easing cycle is the primary re-rating catalyst. Building before cuts are confirmed captures the anticipatory premium — historically A-REITs rise 15–25% in the 12 months following the first rate cut.`,
+        plain: `<strong>A-REITs are positioned to be among the largest beneficiaries of the RBA's easing cycle, and the repricing typically begins before the first cut is delivered.</strong> Markets are forward-looking — valuations will start to recover once rate-cut probability is sufficiently priced in OIS markets. Accumulating ahead of that re-rating event, while the sector is still depressed by the current rate environment, is consistent with a disciplined contrarian long-term strategy.`,
+      },
+      {
+        tag: 'neutral',
+        asset: 'Materials — Hold, Wait for China Signal',
+        reason: `Binary risk: China stimulus is either a re-rating event (+20–30% upside) or absent (continued pressure). Hold core; do not add until Chinese manufacturing PMI consistently exceeds 50.`,
+        plain: `<strong>The Materials sector carries a binary risk profile that does not reward speculative additions at this stage of the cycle.</strong> A Chinese demand recovery or material PBoC stimulus is a genuine upside catalyst — but the timing is indeterminate. The disciplined approach is to hold core positions, define a re-entry trigger (e.g., Chinese manufacturing PMI consistently above 50.5 for two consecutive months), and resize accordingly when the signal is confirmed rather than anticipated.`,
+      },
+      {
+        tag: 'buy',
+        asset: 'AUD/USD — Buy Dips Below 0.62',
+        reason: `${Math.abs(pppDevPct).toFixed(0)}% discount to OECD PPP (~${ECON.audPPP}). As US–Australia rate differential narrows in 2026, structural mean reversion toward 0.65–0.68 is the base case.`,
+        plain: `<strong>The AUD's ${Math.abs(pppDevPct).toFixed(0)}% discount to OECD PPP represents a historically wide valuation gap, and the conditions for mean reversion are forming over a 12–18 month horizon.</strong> As the US–Australia rate differential narrows — driven by Fed easing and/or RBA holding — the carry-trade pressure on the AUD diminishes. A normalisation toward 0.65–0.68 is the base case. This dynamic also makes Australian assets relatively attractive on a currency-adjusted basis to offshore allocators, which is a secondary support for the ASX and the property market.`,
+      },
+    ];
+
+    function recRow(r) {
+      return `<div class="rec-item">
+        <span class="rec-tag ${r.tag}">${r.tag === 'accum' ? 'ACCUMULATE' : r.tag.toUpperCase()}</span>
+        <div class="rec-detail">
+          <div class="rec-asset">${r.asset}</div>
+          <div class="rec-reason">${r.reason}</div>
+          <div class="rec-plain"><strong>Plain English:</strong> ${r.plain}</div>
+        </div>
+      </div>`;
+    }
+
+    return `
+      <div class="rec-section-header">
+        <div>
+          <h3>Investment Recommendations</h3>
+          <p>Ratings: <strong>BUY</strong> = increase exposure &nbsp;·&nbsp; <strong>ACCUMULATE</strong> = build gradually &nbsp;·&nbsp; <strong>HOLD</strong> = maintain, no action &nbsp;·&nbsp; <strong>REDUCE</strong> = trim position &nbsp;·&nbsp; <strong>HEDGE</strong> = protect against downside &nbsp;·&nbsp; <strong>NEUTRAL</strong> = no directional view</p>
+        </div>
+      </div>
+      <div class="rec-grid">
+        <div>
+          <div class="rec-col-title short">Short-Term (1–4 Weeks)</div>
+          ${stRecs.map(recRow).join('')}
+        </div>
+        <div>
+          <div class="rec-col-title long">Long-Term (3–12 Months)</div>
+          ${ltRecs.map(recRow).join('')}
+        </div>
+      </div>`;
+  }
+
+  // ── Short-Term Outlook ──────────────────────────────
+  function shortTerm() {
+    const asxLow  = numFmt(Math.round(asx200Price*0.975/10)*10, 0);
+    const asxHigh = numFmt(Math.round(asx200Price*1.015/10)*10, 0);
+    const audLow  = (audUsd-0.013).toFixed(4); const audHigh = (audUsd+0.011).toFixed(4);
+    const items = [
+      `<strong>ASX 200:</strong> Expected near-term range of ${asxLow}–${asxHigh}. ${asx200Pct>0?'Momentum is constructive; a sustained close above '+numFmt(Math.round(asx200Price*1.01/10)*10,0)+' would confirm directional intent.':'Near-term resistance at '+numFmt(Math.round(asx200Price*1.005/10)*10,0)+'; a failure to reclaim this level increases probability of testing '+asxLow+'.'} Watch for sector rotation into rate-sensitives (A-REITs, Utilities) if the next CPI print undershoots estimates.`,
+      `<strong>AUD/USD:</strong> Bias to the ${(audUsdPct<0||sec['^AXMJ']<0)?'downside — iron ore weakness and rate-differential headwinds are concurrent. Near-term support at '+audLow+'; a break below this level may accelerate to 0.62.':'upside, supported by trade surplus and commodity stabilisation. Resistance at '+audHigh+'.'}`,
+      `<strong>RBA Policy:</strong> The base case remains on hold for the near term. The next policy-relevant data points are the Q1 2026 CPI release (April) and the March labour force survey. A sub-3.2% CPI print would materially advance the market's pricing of a May 2026 rate cut.`,
+      `<strong>Iron Ore:</strong> The US$150/t level is the critical near-term technical and fundamental support. A sustained break below this threshold would trigger earnings downgrades across BHP, RIO, and FMG and create a negative feedback loop into the AUD and Materials sector.`,
+      `<strong>Yield Curve:</strong> The near-flat 3M–10Y configuration (${(spread_3M_10Y*100).toFixed(0)}bps) is the primary fixed-income risk to monitor. Any steepening back above +20bps would be a signal that rate-cut expectations are being pulled forward — the primary catalyst for A-REIT and long-duration equity multiple expansion.`,
+    ];
+    return items.map(i=>`<li><div>${i}</div></li>`).join('');
+  }
+
+  // ── Medium-Term Outlook ─────────────────────────────
+  function medTerm() {
+    const asxTarget = numFmt(Math.round(asx200Price*1.09/100)*100, 0);
+    const items = [
+      `<strong>RBA easing cycle:</strong> A first 25bp cut is expected in Q2 2026, contingent on CPI reaching 3.0% by Q1 2026. Base case is 75–100bps of cumulative cuts across the cycle (terminal rate ~3.35–3.60%), consistent with returning the real rate to approximately neutral as the output gap closes organically.`,
+      `<strong>ASX 200 medium-term target:</strong> A move toward the ${asxTarget} region by end-2026 is plausible under a soft-landing scenario. Rate cuts will drive P/E multiple expansion primarily in A-REITs, Utilities, and Consumer Discretionary. Materials and Energy earnings remain China-optionality plays rather than rate-cycle plays.`,
+      `<strong>AUD/USD:</strong> The structural case for recovery toward 0.65–0.68 over 12 months rests on: (1) a narrowing US–Australia rate differential as the Federal Reserve completes its own easing cycle; (2) terms-of-trade stabilisation via iron ore; (3) Chinese activity data improvement. PPP fair value (~${ECON.audPPP}) is unlikely to be reached within the forecast horizon absent a material USD depreciation.`,
+      `<strong>Inflation path:</strong> CPI is projected to reach the 3% upper boundary by mid-2026 and the 2.5% midpoint by late-2027, broadly consistent with the RBA's February 2026 SOMP forecast. Services inflation remains the primary upside risk; global goods disinflation and the negative output gap are the primary downside drivers.`,
+      `<strong>Sector positioning:</strong> Under a Pring Phase 2–3 early-recovery allocation, overweighting <em>Financials</em> (rate-cut beneficiary via margin stabilisation), <em>Healthcare</em> (defensive growth with demographic tailwinds), and selective <em>Materials</em> names (China optionality) is the framework-consistent approach. Underweighting rate-sensitive sectors — <em>A-REITs</em>, <em>Utilities</em> — until a rate cut is formally signalled is the risk-reward-consistent posture.`,
+    ];
+    return items.map(i=>`<li><div>${i}</div></li>`).join('');
+  }
+
+  // ── Timestamp ──────────────────────────────────────
+  const syd = { timeZone:'Australia/Sydney' };
+  const now = new Date();
+  const dateStr = now.toLocaleDateString('en-AU',{...syd, weekday:'long', day:'numeric', month:'long', year:'numeric'});
+  const timeStr = now.toLocaleTimeString('en-AU',{...syd, hour:'2-digit', minute:'2-digit', hour12:false})+' AEDT';
+
+  // ── Assemble report HTML ───────────────────────────
+  return `
+    <div class="report-header">
+      <div class="report-title">Market Report — Australia</div>
+      <div class="report-dateline">
+        <span>${dateStr}</span><span class="sep">|</span>
+        <span>${timeStr}</span><span class="sep">|</span>
+        <span style="color:var(--text-secondary)">Prepared for Investment Management</span>
+      </div>
+    </div>
+
+    <div class="report-signal-board">
+      <div class="signal-item"><div class="signal-label">Equities</div>${sigBadge(verdicts.eq, eqSig)}</div>
+      <div class="signal-item"><div class="signal-label">AUD/USD</div>${sigBadge(verdicts.fx, fxSig)}</div>
+      <div class="signal-item"><div class="signal-label">Rates / RBA</div>${sigBadge(verdicts.rate, rateSig)}</div>
+      <div class="signal-item"><div class="signal-label">Commodities</div>${sigBadge(verdicts.cmd, cmdSig)}</div>
+      <div class="signal-item"><div class="signal-label">Macro</div>${sigBadge(verdicts.macro, macroSig)}</div>
+    </div>
+
+    <div class="report-body">
+      <div class="report-2col">
+        <div>
+          <div class="report-section">
+            <div class="report-section-title">I. Equity Markets ${sigBadge(verdicts.eq,eqSig)}</div>
+            ${sEquity()}
+          </div>
+          <div class="report-section">
+            <div class="report-section-title">III. Foreign Exchange ${sigBadge(verdicts.fx,fxSig)}</div>
+            ${sFX()}
+          </div>
+        </div>
+        <div>
+          <div class="report-section">
+            <div class="report-section-title">II. Monetary Policy &amp; Rates ${sigBadge(verdicts.rate,rateSig)}</div>
+            ${sRates()}
+          </div>
+          <div class="report-section">
+            <div class="report-section-title">IV. Commodities &amp; Terms of Trade ${sigBadge(verdicts.cmd,cmdSig)}</div>
+            ${sCommodities()}
+          </div>
+        </div>
+      </div>
+
+      <div class="report-divider"></div>
+
+      <div class="report-section">
+        <div class="report-section-title">V. Macroeconomic Backdrop ${sigBadge(verdicts.macro,macroSig)}</div>
+        ${sMacro()}
+        <div class="theory-callout">
+          <p>Taylor Rule prescription: r = r*(${ECON.neutral}%) + π(${MACRO.cpi}%) + 0.5×(π−π*)(${(0.5*(MACRO.cpi-ECON.target)).toFixed(2)}pp) + 0.5×(y−y*)(${(0.5*outputGap).toFixed(2)}pp) = <strong>${taylorRate.toFixed(2)}%</strong>. Actual RBA rate: ${MACRO.rba}%. Gap: ${taylorGap.toFixed(2)}pp (policy is ${Math.abs(taylorGap).toFixed(2)}pp ${taylorGap<0?'below':'above'} the strict Taylor prescription).</p>
+        </div>
+      </div>
+
+      <div class="report-divider"></div>
+
+      <div class="report-section">
+        <div class="report-section-title">Investment Recommendations</div>
+        ${recSection()}
+      </div>
+
+      <div class="report-divider"></div>
+
+      <div class="outlook-grid">
+        <div class="outlook-col">
+          <h4>Key Market Triggers to Watch (1–4 Weeks)</h4>
+          <ul class="outlook-list">${shortTerm()}</ul>
+        </div>
+        <div class="outlook-col">
+          <h4>Medium-Term Thesis Checkpoints (3–12 Months)</h4>
+          <ul class="outlook-list">${medTerm()}</ul>
+        </div>
+      </div>
+
+      <div class="report-divider"></div>
+
+      <div class="report-section">
+        <div class="report-section-title">Key Risks to Monitor</div>
+        <div class="risk-grid">
+          <div class="risk-box upside">
+            <h4>Upside Risks</h4>
+            <ul>
+              <li>China stimulus acceleration → iron ore recovery above $180/t → Materials re-rating, AUD appreciation, terms-of-trade improvement</li>
+              <li>CPI disinflating faster than expected → RBA cut brought forward → P/E multiple expansion in rate-sensitives (A-REITs, Utilities)</li>
+              <li>US Federal Reserve pivoting more aggressively → USD weakness → AUD/USD recovery toward 0.68; reduces imported inflation</li>
+              <li>AI-driven productivity surge → higher potential GDP → lifts equilibrium interest rate, supports equity valuations and earnings capacity</li>
+            </ul>
+          </div>
+          <div class="risk-box downside">
+            <h4>Downside Risks</h4>
+            <ul>
+              <li>Services inflation re-acceleration → RBA resumes hiking cycle → sharp repricing in rate-sensitive equities and increased mortgage stress</li>
+              <li>China property sector deterioration → iron ore below $130/t → ASX Materials earnings downgrades, AUD/USD below 0.60, government revenue shortfall</li>
+              <li>US or EU recession spillover → global risk-off → equity drawdown, AUD as high-beta risk currency underperforms</li>
+              <li>Geopolitical supply disruption → sustained Brent above $100/bbl → stagflationary constraint on RBA easing capacity</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="analyst-note">
+        <p><strong>Analytical framework &amp; limitations:</strong> Equity analysis applies the Pring (2002) business-cycle sector rotation model. Monetary policy assessment employs the Taylor (1993) rule with standard symmetric coefficients (0.5/0.5). FX analysis integrates Uncovered Interest Rate Parity (UIP), OECD Purchasing Power Parity (2024), and the commodity-currency transmission channel (Kearns &amp; Lowe, 2011). Macro analysis employs the New Keynesian output gap and the Samuelson-Solow (1960) Phillips Curve. Yield-curve recession forecasting follows Estrella &amp; Mishkin (1998). All NAIRU, neutral rate, and potential GDP estimates are point estimates subject to substantial uncertainty. Static macro indicators (CPI, GDP, unemployment, trade balance, yield curve, A-VIX, RBA rate) are updated manually at each official release date and may not reflect the most current data. Live market prices are sourced via Yahoo Finance through a third-party CORS proxy; no warranty of accuracy or completeness is given. <strong>Nothing in this report constitutes financial advice.</strong></p>
+      </div>
+    </div>`;
+}
+
+// ═══════════════════════════════════════════════════════
+// INITIAL CHART RENDER (demo data)
+// ═══════════════════════════════════════════════════════
+
+CHARTS.asx200    = sparkline('asx200Chart',    DEMO_HISTORY['^AXJO'],    '#00c97a');
+CHARTS.smallOrds = sparkline('smallOrdsChart', DEMO_HISTORY['^AXSO'],    '#ff4d6d');
+CHARTS.allOrds   = sparkline('allOrdsChart',   DEMO_HISTORY['^AORD'],    '#00c97a');
+CHARTS.audUsd    = sparkline('audUsdChart',    DEMO_HISTORY['AUDUSD=X'], '#f5a623');
+CHARTS.rba       = sparkline('rbaChart',       [0.1,0.1,0.85,1.85,2.35,2.85,3.35,3.60,4.10,4.35,4.35], '#4d9eff');
+CHARTS.gold      = sparkline('goldChart',      DEMO_HISTORY['GC=F'],     '#00c97a');
+CHARTS.ironOre   = sparkline('ironOreChart',   [170,168,165,163,162,160,161,159,160,161,158], '#ff4d6d');
+CHARTS.oil       = sparkline('oilChart',       DEMO_HISTORY['BZ=F'],     '#f5a623');
+
+new Chart(document.getElementById('yieldCurveChart'), {
+  type: 'line',
+  data: {
+    labels: ['3M','6M','1Y','2Y','3Y','5Y','7Y','10Y','15Y','20Y','30Y'],
+    datasets: [{ label:'Yield %', data:[4.30,4.28,4.20,4.10,4.05,4.12,4.20,4.32,4.38,4.42,4.45], borderColor:'#4d9eff', backgroundColor:'rgba(77,158,255,0.08)', borderWidth:2.5, pointRadius:4, pointBackgroundColor:'#4d9eff', tension:0.35, fill:true }],
+  },
+  options: {
+    responsive:true, maintainAspectRatio:false,
+    plugins: { legend:{display:false}, tooltip:{callbacks:{label:ctx=>ctx.parsed.y.toFixed(2)+'%'}} },
+    scales: {
+      x: { grid:{color:'#1e2e4a'}, ticks:{font:{size:10}} },
+      y: { grid:{color:'#1e2e4a'}, ticks:{callback:v=>v.toFixed(2)+'%',font:{size:10}}, min:3.8, max:4.6 },
+    },
+  },
+});
+
+renderSectors(DEMO_QUOTES);
+renderFxGrid(DEMO_QUOTES);
+setHtml('reportCard', `<div class="report-loading"><div class="spinner"></div><span>Analysing market conditions…</span></div>`);
+
+// ═══════════════════════════════════════════════════════
+// LIVE DATA REFRESH
+// ═══════════════════════════════════════════════════════
+
+let refreshTimer = null;
+
+async function refreshData() {
+  const btn  = document.getElementById('refreshBtn');
+  const pill = document.getElementById('dataPill');
+  if (btn) { btn.disabled = true; btn.classList.add('spinning'); }
+
+  try {
+    const quotes = await fetchBulkQuotes();
+
+    updateHeroCard('asx200',    '^AXJO',    quotes);
+    updateHeroCard('smallords', '^AXSO',    quotes);
+    updateHeroCard('allords',   '^AORD',    quotes);
+    updateHeroCard('audusd',    'AUDUSD=X', quotes, true);
+    renderSectors(quotes);
+    renderFxGrid(quotes);
+    updateGold(quotes);
+    updateBrent(quotes);
+
+    // Generate and render analysis report
+    setHtml('reportCard', generateReport(quotes));
+
+    // Update sparklines async (non-blocking)
+    const histTargets = [
+      { t:'^AXJO',    c:CHARTS.asx200,    def:'#00c97a' },
+      { t:'^AXSO',    c:CHARTS.smallOrds, def:'#ff4d6d' },
+      { t:'^AORD',    c:CHARTS.allOrds,   def:'#00c97a' },
+      { t:'AUDUSD=X', c:CHARTS.audUsd,    def:'#f5a623' },
+      { t:'GC=F',     c:CHARTS.gold,      def:'#00c97a' },
+      { t:'BZ=F',     c:CHARTS.oil,       def:'#f5a623' },
+    ];
+    histTargets.forEach(async ({t, c}) => {
+      try {
+        const hist = await fetchHistory(t);
+        if (hist.length>1) {
+          const up = (quotes[t]?.change??0) >= 0;
+          updateSparkline(c, hist, up?'#00c97a':'#ff4d6d');
+        }
+      } catch(_) {}
+    });
+
+    if (pill) { pill.className='data-pill live'; pill.textContent='Live'; }
+    setEl('footerDataSource', `Live: Yahoo Finance · ${new Date().toLocaleTimeString('en-AU',{timeZone:'Australia/Sydney',hour:'2-digit',minute:'2-digit'})}`);
+
+  } catch(err) {
+    console.warn('Fetch failed, using demo data:', err.message);
+    if (pill) { pill.className='data-pill error'; pill.textContent='Offline'; }
+    // Render report with demo data so the analysis is still available
+    setHtml('reportCard', generateReport(DEMO_QUOTES));
+    showToast(`Live data unavailable (${err.message}). Report generated from demo values. Next retry in 4 hours.`);
+  } finally {
+    if (btn) { btn.disabled=false; btn.classList.remove('spinning'); }
+  }
+
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(refreshData, REFRESH_MS);
+}
+
+document.getElementById('refreshBtn').addEventListener('click', () => {
+  clearTimeout(refreshTimer);
+  refreshData();
+});
+
+setTimeout(refreshData, 300);
+</script>
+
+</body>
+</html>
